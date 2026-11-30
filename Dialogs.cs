@@ -12,21 +12,29 @@ namespace UltraIDevice
     /// </summary>
     public static class Dialogs
     {
+        // Button texts like "Device _information" carry a keyboard access key ("_").
+        // When the same text is reused as a window title or heading, the underscore
+        // must go, otherwise it is shown and read literally ("Device _information").
+        // A doubled "__" stays as a real underscore.
+        private static string Clean(string text) =>
+            string.IsNullOrEmpty(text) ? text
+                : text.Replace("__", "\u0001").Replace("_", "").Replace("\u0001", "_");
+
         public static bool Confirm(Window owner, string title, string message)
         {
-            var r = System.Windows.MessageBox.Show(owner, message, title,
+            var r = System.Windows.MessageBox.Show(owner, message, Clean(title),
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             return r == MessageBoxResult.Yes;
         }
 
         public static void Info(Window owner, string title, string message)
         {
-            System.Windows.MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(owner, message, Clean(title), MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         public static void Error(Window owner, string title, string message)
         {
-            System.Windows.MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show(owner, message, Clean(title), MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         /// <summary>
@@ -40,7 +48,7 @@ namespace UltraIDevice
 
             var win = new Window
             {
-                Title = title,
+                Title = Clean(title),
                 Owner = owner,
                 Width = 440,
                 SizeToContent = SizeToContent.Height,
@@ -90,7 +98,7 @@ namespace UltraIDevice
         {
             var win = new Window
             {
-                Title = title,
+                Title = Clean(title),
                 Owner = owner,
                 Width = 620,
                 Height = 540,
@@ -106,7 +114,7 @@ namespace UltraIDevice
 
             var heading = new TextBlock
             {
-                Text = title,
+                Text = Clean(title),
                 FontSize = 17,
                 FontWeight = FontWeights.Bold,
                 Foreground = ThemeBrushes.TextPrimary,

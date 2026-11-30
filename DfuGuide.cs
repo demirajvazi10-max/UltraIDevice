@@ -28,7 +28,7 @@ namespace UltraIDevice
     /// </summary>
     public static class DfuGuide
     {
-        /// <summary>Familija prema identifikatoru modela; podrazumevano Face ID (najčešće danas).</summary>
+        /// <summary>Familija prema identifikatoru modela; podrazumevano iPhone 8 i noviji (najčešće danas).</summary>
         public static DfuFamily FamilyFor(string productType)
         {
             if (string.IsNullOrEmpty(productType)) return DfuFamily.FaceId;
@@ -41,7 +41,7 @@ namespace UltraIDevice
             if (productType.StartsWith("iPhone8,", StringComparison.OrdinalIgnoreCase))
                 return DfuFamily.Legacy;
 
-            // Sve iPhone10,x i više = iPhone 8 i noviji -> Face ID postupak.
+            // Sve iPhone10,x i više = iPhone 8 i noviji (Face ID i Touch ID modeli, isti postupak).
             // (iPad-ovi sa Home dugmetom bi bili Legacy, ali ih ovde ne razdvajamo
             //  posebno — korisnik uvek može ručno izabrati familiju u prozoru.)
             return DfuFamily.FaceId;
@@ -49,7 +49,7 @@ namespace UltraIDevice
 
         public static string FamilyName(DfuFamily f, string lang) => f switch
         {
-            DfuFamily.FaceId => lang == "sr" ? "iPhone 8 i noviji (Face ID)" : "iPhone 8 and newer (Face ID)",
+            DfuFamily.FaceId => lang == "sr" ? "iPhone 8, SE (2. i 3. generacija) i noviji" : "iPhone 8, SE (2nd and 3rd gen) and newer",
             DfuFamily.IPhone7 => "iPhone 7 / 7 Plus",
             DfuFamily.Legacy => lang == "sr" ? "iPhone 6s i stariji (dugme Home)" : "iPhone 6s and older (Home button)",
             _ => ""

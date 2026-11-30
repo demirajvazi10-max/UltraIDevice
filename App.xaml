@@ -56,8 +56,24 @@
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="BorderThickness" Value="0"/>
             </Style>
+            <!-- Menu items: the top bar uses the theme's text color, but the drop-down
+                 menus are drawn by Windows on a light background, so items inside them
+                 use the system menu text color. Without this, white theme text was
+                 inherited into the drop-downs and was unreadable (white on light gray). -->
             <Style TargetType="MenuItem">
                 <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"/>
+                <Style.Triggers>
+                    <Trigger Property="Role" Value="TopLevelHeader">
+                        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                    </Trigger>
+                    <Trigger Property="Role" Value="TopLevelItem">
+                        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                    </Trigger>
+                    <Trigger Property="IsHighlighted" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"/>
+                    </Trigger>
+                </Style.Triggers>
             </Style>
             <Style TargetType="ListBox">
                 <Setter Property="Background" Value="{DynamicResource ControlBg}"/>

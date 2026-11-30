@@ -57,12 +57,15 @@ namespace UltraIDevice
             if (originalContent != null)
                 scaleRoot.Children.Add(originalContent);
 
-            // Wrapped in a ScrollViewer as a safety net: at 1.0x it's inert,
-            // but if a window gets clamped to the screen's work area at high
-            // scale, the user gets scrollbars instead of silently clipped content.
+            // Wrapped in a ScrollViewer as a safety net: if a window gets clamped
+            // to the screen's work area at high scale, the user gets a vertical
+            // scrollbar instead of silently clipped content.
+            // Horizontal scrolling is DISABLED on purpose: with it enabled the
+            // content is measured with infinite width, so WrapPanels (the Actions
+            // buttons) never wrap and run off the right edge of the window.
             var scrollHost = new ScrollViewer
             {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Content = scaleRoot
             };

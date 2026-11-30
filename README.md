@@ -4,9 +4,16 @@
 
 **Version 2.0.0**
 
-[![Ultra iDevice on AlternativeTo](https://alternativeto.net/static/badges/badge-compact-color.svg)](https://alternativeto.net/software/ultra-idevice/about/)
-
 ---
+## Screenshots
+
+![Ultra iDevice main window in the dark theme, with the connected iPhone and the Restore, Update and device tools](screenshots/ultra-idevice-1-main-dark.png)
+
+![The same main window in the light theme](screenshots/ultra-idevice-2-main-light.png)
+
+![Device information: model, iOS version, battery, storage and activation (personal identifiers blurred)](screenshots/ultra-idevice-3-device-info.png)
+
+![Guided DFU mode: step-by-step instructions with a countdown for entering DFU/recovery mode](screenshots/ultra-idevice-4-guided-dfu.png)
 
 ## What is this?
 
@@ -47,6 +54,7 @@ When a restore fails, Windows and Apple's own tools show a bare number (4013, 9,
 - **View menu**: Dark / Light / High-contrast theme, text and control size, and **Language** (English / Serbian). On first start with a screen reader running, the high-contrast theme is chosen automatically.
 - Progress is announced on step changes and at sensible milestones, not on every percent, so it does not chatter. This can be turned off in **Tools → Speak progress out loud**.
 - Unexpected errors are shown instead of the app closing silently.
+- The action buttons wrap onto as many rows as the window needs, so every button stays visible at any window size and text size, without sideways scrolling.
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 > Accessible restore, update, backup and device management for iPhone and iPad on Windows — a file manager, app install/uninstall, live device log and crash-log reader, battery diagnostics, VoiceOver toggle, activation, plus a spoken, guided DFU/recovery mode and plain-language error explanations. Part of the Ultra family of apps.
 
-**Version 2.0.0**
+**Version 2.0.2**
 
 ---
 ## Screenshots

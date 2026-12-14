@@ -19,6 +19,10 @@
  *   ideviceafc -u UDID mkdir REMOTE_DIR
  *   ideviceafc -u UDID pull  REMOTE_DIR LOCAL_DIR  -> recursive copy to the PC;
  *        prints "TOTAL n" first, then "FILE i relative/path" before each file.
+ *   ideviceafc -u UDID mv    REMOTE_FROM REMOTE_TO  (rename on the device)
+ *   ideviceafc -u UDID notify NAME [NAME...]       (post system notifications over
+ *        notification_proxy, e.g. com.apple.itunes-mobdev.syncDidFinish — what
+ *        iTunes sends after a sync so the Music app re-reads its library)
  *
  * Exit codes: 0 ok, 1 usage, 2 device not found, 3 AFC service failed,
  *             4 remote error, 5 local file error, 6 verification failed.
@@ -31,6 +35,7 @@
 #include <stdint.h>
 #include <libimobiledevice/libimobiledevice.h>
 #include <libimobiledevice/afc.h>
+#include <libimobiledevice/notification_proxy.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -314,9 +319,40 @@ static int cmd_pull(const char *remote, const char *local)
     return walk(remote, "", local, 0, &count);
 }
 
+static int cmd_mv(const char *from, const char *to)
+{
+    afc_error_t e = afc_rename_path(afc, from, to);
+    if (e != AFC_E_SUCCESS) {
+        fprintf(stderr, "ERROR: cannot rename '%s' to '%s' (AFC error %d)\n", from, to, (int)e);
+        return 4;
+    }
+    return 0;
+}
+
+static int cmd_notify(idevice_t dev, char **names, int n)
+{
+    np_client_t np = NULL;
+    if (np_client_start_service(dev, &np, "ideviceafc") != NP_E_SUCCESS || !np) {
+        fprintf(stderr, "ERROR: could not start the notification service\n");
+        return 3;
+    }
+    int rc = 0;
+    for (int i = 0; i < n; i++) {
+        if (np_post_notification(np, names[i]) != NP_E_SUCCESS) {
+            fprintf(stderr, "ERROR: could not post %s\n", names[i]);
+            rc = 4;
+        } else {
+            printf("POSTED\t%s\n", names[i]);
+            fflush(stdout);
+        }
+    }
+    np_client_free(np);
+    return rc;
+}
+
 static int usage(void)
 {
-    fprintf(stderr, "Usage: ideviceafc -u UDID ls|info|get|put|rm|mkdir|pull ARGS\n");
+    fprintf(stderr, "Usage: ideviceafc -u UDID ls|info|get|put|rm|mkdir|pull|mv|notify ARGS\n");
     return 1;
 }
 
@@ -338,6 +374,12 @@ static int run(int argc, char **argv)
         fprintf(stderr, "ERROR: device not found\n");
         return 2;
     }
+    if (!strcmp(cmd, "notify")) {   /* ne treba AFC */
+        int r = n >= 1 ? cmd_notify(dev, a, n) : usage();
+        idevice_free(dev);
+        fflush(stdout); fflush(stderr);
+        return r;
+    }
     if (afc_client_start_service(dev, &afc, "ideviceafc") != AFC_E_SUCCESS || !afc) {
         fprintf(stderr, "ERROR: could not start the file service on the device (is it trusted?)\n");
         idevice_free(dev);
@@ -352,6 +394,7 @@ static int run(int argc, char **argv)
     else if (!strcmp(cmd, "rm") && n >= 1) rc = cmd_rm(a[0]);
     else if (!strcmp(cmd, "mkdir") && n >= 1) rc = cmd_mkdir(a[0]);
     else if (!strcmp(cmd, "pull") && n >= 2) rc = cmd_pull(a[0], a[1]);
+    else if (!strcmp(cmd, "mv") && n >= 2) rc = cmd_mv(a[0], a[1]);
     else rc = usage();
 
     afc_client_free(afc);

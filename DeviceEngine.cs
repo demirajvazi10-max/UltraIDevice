@@ -45,6 +45,12 @@ namespace UltraIDevice
         {
             public string Step = "";     // tekući korak ("Sending filesystem", "Verifying"...)
             public double Percent = -1;    // -1 = nepoznato
+
+            // Samo za backup / vraćanje iz backup-a: ŠTA se trenutno kopira.
+            public string Category = "";   // stabilan ključ kategorije ("photos", "messages"...)
+            public int Files;              // koliko je fajlova do sada preneto
+            internal bool SeenOverall;     // alat šalje ukupan procenat ("Backup ... 45%")
+            internal string LastName = "";
         }
 
         // ════════════════════════════════════════════════════════════════
@@ -537,6 +543,52 @@ namespace UltraIDevice
             return msg;
         }
 
+        public enum PairResult { Paired, Denied, TimedOut, Failed }
+
+        /// <summary>
+        /// Uparivanje koje se ZAVRŠI do kraja. "idevicepair pair" prvi put samo
+        /// prikaže pitanje „Veruj ovom računaru?“ i odmah se vrati sa "accept the
+        /// trust dialog". Ako ga posle toga niko ne pozove ponovo, računar nikad ne
+        /// sačuva zapis o uparivanju — pa telefon pita ISPOČETKA pri svakom
+        /// povezivanju. Zato ovde ponavljamo poziv dok korisnik ne dodirne Veruj
+        /// (i unese šifru), i tek tada je uparivanje zapamćeno.
+        /// onState dobija: "trust" (čeka dodir na Veruj), "passcode" (čeka šifru).
+        /// </summary>
+        public static async Task<PairResult> PairUntilAcceptedAsync(string udid, Action<string> onState,
+            CancellationToken ct, int maxSeconds = 90)
+        {
+            string tool = ToolManager.Find("idevicepair")
+                ?? throw new InvalidOperationException("idevicepair not found");
+            if (string.IsNullOrEmpty(udid)) throw new InvalidOperationException("No device UDID.");
+
+            string lastState = null;
+            var until = DateTime.UtcNow.AddSeconds(maxSeconds);
+            while (DateTime.UtcNow < until)
+            {
+                ct.ThrowIfCancellationRequested();
+                var so = new StringBuilder();
+                var se = new StringBuilder();
+                int code = await RunWithTimeoutAsync(tool, new[] { "-u", udid, "pair" }, ct, 15, so, se);
+                string msg = so.ToString() + "\n" + se.ToString();
+
+                if (code == 0 || msg.IndexOf("SUCCESS", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return PairResult.Paired;
+                if (msg.IndexOf("denied", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return PairResult.Denied;
+
+                string state = null;
+                if (msg.IndexOf("trust dialog", StringComparison.OrdinalIgnoreCase) >= 0) state = "trust";
+                else if (msg.IndexOf("passcode", StringComparison.OrdinalIgnoreCase) >= 0) state = "passcode";
+                else if (msg.IndexOf("No device", StringComparison.OrdinalIgnoreCase) >= 0
+                      || msg.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return PairResult.Failed;
+
+                if (state != null && state != lastState) { lastState = state; onState?.Invoke(state); }
+                await Task.Delay(2000, ct);
+            }
+            return PairResult.TimedOut;
+        }
+
         /// <summary>
         /// Uključuje/isključuje VoiceOver na telefonu preko lockdown domena
         /// com.apple.Accessibility (isto što je stari iTunes radio kroz „Configure
@@ -551,49 +603,191 @@ namespace UltraIDevice
             if (string.IsNullOrEmpty(udid)) throw new InvalidOperationException("No device UDID.");
             var err = new StringBuilder();
             int code = await RunAsync(tool, new[] { "-u", udid, on ? "on" : "off" }, null, ct, null, err);
-            if (code != 0)
-                throw new InvalidOperationException(LastError(err.ToString())
-                    ?? "Could not change VoiceOver. The device may need Trust/pairing first.");
+            if (code == 0) return;
+
+            // Stara verzija alata se rušila POSLE uspešne promene (dupli free), pa je
+            // telefon promenio VoiceOver, a mi smo javljali grešku. Zato pre prijave
+            // greške pročitamo stvarno stanje sa telefona: ako je već onakvo kakvo
+            // smo tražili — uspeh.
+            bool? actual = await GetVoiceOverAsync(udid, ct);
+            if (actual == on) return;
+
+            string detail = LastError(err.ToString());
+            throw new InvalidOperationException(detail
+                ?? (LanguageManager.Current == "sr"
+                    ? $"VoiceOver nije promenjen (kod {code}). Proveri da li je telefon otključan i da li veruje ovom računaru."
+                    : $"VoiceOver was not changed (code {code}). Check that the phone is unlocked and trusts this computer."));
+        }
+
+        /// <summary>Trenutno stanje VoiceOver prekidača (ideviceinfo, domen com.apple.Accessibility); null = ne zna se.</summary>
+        public static async Task<bool?> GetVoiceOverAsync(string udid, CancellationToken ct)
+        {
+            string tool = ToolManager.Find("ideviceinfo");
+            if (tool == null || string.IsNullOrEmpty(udid)) return null;
+            await Task.Delay(400, ct);   // telefonu treba trenutak da upiše promenu
+            string v = (await InfoKeyAsync(tool, udid, "VoiceOverTouchEnabledByiTunes", ct, "com.apple.Accessibility")).Trim();
+            if (v.Equals("true", StringComparison.OrdinalIgnoreCase) || v == "1") return true;
+            if (v.Equals("false", StringComparison.OrdinalIgnoreCase) || v == "0") return false;
+            return null;
+        }
+
+        /// <summary>
+        /// Da li računar ima važeći zapis uparivanja (Trust) za ovaj uređaj.
+        /// "idevicepair validate" NE izaziva pitanje „Veruj ovom računaru?“ na telefonu.
+        /// </summary>
+        public static async Task<bool?> ValidatePairAsync(string udid, CancellationToken ct = default)
+        {
+            string tool = ToolManager.Find("idevicepair");
+            if (tool == null || string.IsNullOrEmpty(udid)) return null;
+            int code = await RunWithTimeoutAsync(tool, new[] { "-u", udid, "validate" }, ct, 10, new StringBuilder(), new StringBuilder());
+            if (code == -1) return null;
+            return code == 0;
         }
 
         // ════════════════════════════════════════════════════════════════
         // BACKUP / RESTORE BACKUP  (idevicebackup2)
         // ════════════════════════════════════════════════════════════════
-        public static async Task BackupAsync(string udid, string folder, Action<Progress> onProgress, CancellationToken ct)
+        public static async Task<int> BackupAsync(string udid, string folder, Action<Progress> onProgress, CancellationToken ct)
         {
             string tool = ToolManager.Find("idevicebackup2")
                 ?? throw new InvalidOperationException("idevicebackup2 not found");
-            var prog = new Progress { Step = "Backup" };
+            var prog = new Progress { Step = "backup" };
             var err = new StringBuilder();
+            var all = new StringBuilder();
             // "backup --full <folder>" pravi pun backup u podfolder nazvan po UDID-u.
             int code = await RunAsync(tool, new[] { "-u", udid, "backup", "--full", folder },
-                line => { if (ParseBackupLine(line, prog)) onProgress?.Invoke(prog); }, ct, null, err);
+                line => { all.AppendLine(line); if (ParseBackupLine(line, prog, null)) onProgress?.Invoke(prog); }, ct, null, err);
             if (code != 0)
-                throw new InvalidOperationException(LastError(err.ToString()) ?? "Backup failed.");
+                throw new InvalidOperationException(BackupError(err.ToString(), all.ToString()) ?? "Backup failed.");
+            return prog.Files;
         }
 
-        public static async Task RestoreBackupAsync(string udid, string folder, Action<Progress> onProgress, CancellationToken ct)
+        public static async Task<int> RestoreBackupAsync(string udid, string folder, Action<Progress> onProgress, CancellationToken ct)
         {
             string tool = ToolManager.Find("idevicebackup2")
                 ?? throw new InvalidOperationException("idevicebackup2 not found");
-            var prog = new Progress { Step = "Restore" };
+            var prog = new Progress { Step = "restore" };
             var err = new StringBuilder();
+            var all = new StringBuilder();
+
+            // Pri vraćanju alat javlja samo HEŠ ime fajla iz backup-a (npr. "ab/ab12..."),
+            // pa preko Manifest.db saznajemo šta je to stvarno (poruke, slike...).
+            var manifest = BackupManifest.TryLoad(System.IO.Path.Combine(folder, udid));
+            Func<string, string> resolve = manifest == null ? null : manifest.Describe;
+
             int code = await RunAsync(tool, new[] { "-u", udid, "restore", "--system", "--settings", folder },
-                line => { if (ParseBackupLine(line, prog)) onProgress?.Invoke(prog); }, ct, null, err);
+                line => { all.AppendLine(line); if (ParseBackupLine(line, prog, resolve)) onProgress?.Invoke(prog); }, ct, null, err);
             if (code != 0)
-                throw new InvalidOperationException(LastError(err.ToString()) ?? "Restore from backup failed.");
+                throw new InvalidOperationException(BackupError(err.ToString(), all.ToString()) ?? "Restore from backup failed.");
+            return prog.Files;
         }
 
-        public static bool ParseBackupLine(string line, Progress p)
+        // idevicebackup2 piše greške na stdout ("ERROR: ..."), ne na stderr.
+        private static string BackupError(string stderr, string stdout)
         {
-            if (string.IsNullOrWhiteSpace(line)) return false;
-            var m = Regex.Match(line, @"(\d{1,3}(?:\.\d+)?)\s*%");
-            if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pct))
+            var lines = (stdout ?? "").Split('\n').Select(l => StripAnsi(l).Trim())
+                .Where(l => l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) || l.StartsWith("ErrorCode", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (lines.Count > 0) return Regex.Replace(lines.Last(), @"^ERROR:\s*", "");
+            return LastError(stderr);
+        }
+
+        private static readonly Regex AnsiRx = new(@"\x1B\[[0-9;?]*[A-Za-z]", RegexOptions.Compiled);
+
+        /// <summary>Skida terminalske kontrolne kodove (boje, pomeranje kursora) i vraća poslednji deo posle \r.</summary>
+        public static string StripAnsi(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return "";
+            string s = AnsiRx.Replace(line, "");
+            int r = s.LastIndexOf('\r');
+            if (r >= 0 && r < s.Length - 1) s = s[(r + 1)..];
+            return s.Replace("\r", "");
+        }
+
+        /// <summary>
+        /// Tumači red izlaza idevicebackup2. Noviji alat crta 4 reda:
+        ///   "Backup     [####....]  45%"            ← UKUPAN napredak (jedino što najavljujemo kao procenat)
+        ///   "Receiving  HomeDomain/Library/SMS/..." ← ŠTA se trenutno kopira
+        ///   "           [===>    ]  12.5%  1 MB / 3 MB"  ← procenat pojedinačnog fajla (ignorišemo)
+        ///   "Status     Receiving files"
+        /// Ranije smo hvatali SVAKI procenat, pa su se mešali ukupni i procenti
+        /// pojedinačnih fajlova (skakalo gore-dole). Sada: jedno ukupno odbrojavanje
+        /// + kategorija sadržaja koji se kopira. Vraća true ako se nešto promenilo.
+        /// </summary>
+        public static bool ParseBackupLine(string line, Progress p, Func<string, string> resolveName)
+        {
+            string s = StripAnsi(line);
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            string t = s.TrimStart();
+            bool changed = false;
+
+            if (t.StartsWith("Backup ", StringComparison.Ordinal) || t.StartsWith("Backup\t", StringComparison.Ordinal))
             {
-                pct = Math.Clamp(pct, 0, 100);
-                if (Math.Abs(pct - p.Percent) >= 1) { p.Percent = pct; return true; }
+                p.SeenOverall = true;
+                var m = Regex.Match(t, @"(\d{1,3}(?:\.\d+)?)\s*%");
+                if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pct))
+                {
+                    pct = Math.Clamp(pct, 0, 100);
+                    if (Math.Abs(pct - p.Percent) >= 1) { p.Percent = pct; changed = true; }
+                }
+                return changed;
             }
-            return false;
+
+            string name = null;
+            if (t.StartsWith("Receiving ", StringComparison.Ordinal)) name = t.Substring(10).Trim();
+            else if (t.StartsWith("Sending ", StringComparison.Ordinal)) name = t.Substring(8).Trim();
+            if (name != null)
+            {
+                if (name.Length == 0 || name == p.LastName) return false;
+                p.LastName = name;
+                p.Files++;
+                string described = resolveName?.Invoke(name) ?? name;
+                string cat = BackupCategory(described);
+                if (cat != p.Category) { p.Category = cat; changed = true; }
+                return changed;
+            }
+
+            // Status red i red sa procentom pojedinačnog fajla ne nose ukupan napredak.
+            if (t.StartsWith("Status", StringComparison.Ordinal) || (s.StartsWith(" ", StringComparison.Ordinal) && p.SeenOverall))
+                return false;
+
+            // Stariji alat (bez 4-redog prikaza) ima samo jedan procenat — koristi njega.
+            if (!p.SeenOverall)
+            {
+                var m = Regex.Match(t, @"(\d{1,3}(?:\.\d+)?)\s*%");
+                if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pct))
+                {
+                    pct = Math.Clamp(pct, 0, 100);
+                    if (Math.Abs(pct - p.Percent) >= 1) { p.Percent = pct; changed = true; }
+                }
+            }
+            return changed;
+        }
+
+        /// <summary>Svrstava putanju fajla iz backup-a u razumljivu kategoriju (stabilan ključ).</summary>
+        public static string BackupCategory(string path)
+        {
+            string s = path ?? "";
+            bool C(string k) => s.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (C("DCIM") || C("PhotoData") || C("CameraRoll") || C("Photos") || C("MediaDomain-Media/PhotoStreams")) return "photos";
+            if (C("VoiceMemos") || C("Recordings")) return "voicememos";
+            if (C("SMS") || C("Messages") || C("ChatKit")) return "messages";
+            if (C("WhatsApp")) return "whatsapp";
+            if (C("Viber") || C("Telegram") || C("Signal")) return "chatapps";
+            if (C("AddressBook") || C("Contacts")) return "contacts";
+            if (C("CallHistory") || C("Voicemail")) return "calls";
+            if (C("Calendar")) return "calendar";
+            if (C("Notes")) return "notes";
+            if (C("Safari") || C("Bookmarks")) return "safari";
+            if (C("Mail")) return "mail";
+            if (C("Health")) return "health";
+            if (C("Keychain")) return "keychain";
+            if (C("Music") || C("iTunes_Control") || C("Ringtones")) return "music";
+            if (C("Books")) return "books";
+            if (C("AppDomain") || C("Containers/Data/Application") || C("Applications")) return "apps";
+            if (C("Preferences") || C("SystemPreferencesDomain") || C("WirelessDomain") || C("KeyboardDomain")) return "settings";
+            return "other";
         }
 
         // ════════════════════════════════════════════════════════════════

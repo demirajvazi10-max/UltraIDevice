@@ -39,6 +39,7 @@ namespace UltraIDevice
 
             var grid = new Grid { Margin = new Thickness(16) };
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // naslov
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // napomena
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // putanja
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // lista
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // status
@@ -54,6 +55,14 @@ namespace UltraIDevice
             Grid.SetRow(heading, 0);
             grid.Children.Add(heading);
 
+            var note = new TextBlock
+            {
+                Text = Note, TextWrapping = TextWrapping.Wrap, FontSize = 12,
+                Foreground = ThemeBrushes.TextSecondary, Margin = new Thickness(0, 0, 0, 6),
+            };
+            Grid.SetRow(note, 1);
+            grid.Children.Add(note);
+
             _pathLabel = new TextBlock
             {
                 Text = _path, TextWrapping = TextWrapping.Wrap, FontSize = 13,
@@ -61,7 +70,7 @@ namespace UltraIDevice
             };
             System.Windows.Automation.AutomationProperties.SetName(_pathLabel, _sr ? "Trenutna fascikla" : "Current folder");
             System.Windows.Automation.AutomationProperties.SetLiveSetting(_pathLabel, System.Windows.Automation.AutomationLiveSetting.Polite);
-            Grid.SetRow(_pathLabel, 1);
+            Grid.SetRow(_pathLabel, 2);
             grid.Children.Add(_pathLabel);
 
             _list = new ListBox
@@ -70,9 +79,10 @@ namespace UltraIDevice
                 BorderBrush = ThemeBrushes.ThemeBorderBrush, FontSize = 14,
             };
             System.Windows.Automation.AutomationProperties.SetName(_list, _sr ? "Fajlovi i fascikle" : "Files and folders");
+            System.Windows.Automation.AutomationProperties.SetHelpText(_list, Note);
             _list.KeyDown += List_KeyDown;
             _list.MouseDoubleClick += async (s, e) => await OpenSelectedAsync();
-            Grid.SetRow(_list, 2);
+            Grid.SetRow(_list, 3);
             grid.Children.Add(_list);
 
             _status = new TextBlock
@@ -81,7 +91,7 @@ namespace UltraIDevice
                 Foreground = ThemeBrushes.TextPrimary, Margin = new Thickness(0, 8, 0, 8),
             };
             System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Assertive);
-            Grid.SetRow(_status, 3);
+            Grid.SetRow(_status, 4);
             grid.Children.Add(_status);
 
             var row = new WrapPanel();
@@ -99,7 +109,7 @@ namespace UltraIDevice
             };
             close.Click += (s, e) => Close();
             row.Children.Add(close);
-            Grid.SetRow(row, 4);
+            Grid.SetRow(row, 5);
             grid.Children.Add(row);
 
             Content = grid;
@@ -107,6 +117,12 @@ namespace UltraIDevice
             Loaded += async (s, e) => { _list.Focus(); await RefreshAsync(); };
             UiScaling.Register(this);
         }
+
+        // Važno da korisnik zna gde fajl završava: ovo je deljeni medijski prostor
+        // telefona, a ne aplikacija Fajlovi/Fotografije/Muzika.
+        private string Note => _sr
+            ? "Ovo je deljeni prostor telefona za fajlove (DCIM sa fotografijama, Downloads...). Fajl koji ovde dodaš stiže na telefon, ali se ne pojavljuje sam u aplikacijama Fotografije, Muzika ili Fajlovi — to Apple dozvoljava samo kroz svoju sinhronizaciju."
+            : "This is the phone's shared file area (DCIM with photos, Downloads...). A file you add here does reach the phone, but it does not show up by itself in the Photos, Music or Files apps — Apple only allows that through its own sync.";
 
         private Button Act(string content, Func<System.Threading.Tasks.Task> onClick)
         {
@@ -267,7 +283,13 @@ namespace UltraIDevice
             {
                 await AfcEngine.UploadAsync(_udid, local, remote);
                 await LoadCoreAsync();
-                Announce(_sr ? "Fajl poslat." : "File sent.");
+                // Izaberi baš poslati fajl u listi, da se odmah vidi/čuje da je tu.
+                foreach (var it in _list.Items)
+                    if (it is ListBoxItem li && li.Tag is AfcEngine.AfcEntry en &&
+                        en.Name.Equals(System.IO.Path.GetFileName(local), StringComparison.OrdinalIgnoreCase))
+                    { _list.SelectedItem = li; li.Focus(); break; }
+                Announce(string.Format(_sr ? "Fajl {0} je poslat i proveren na telefonu." : "{0} was sent and verified on the phone.",
+                    System.IO.Path.GetFileName(local)));
             }
             catch (Exception ex) { Announce((_sr ? "Greška: " : "Error: ") + ex.Message); }
             finally { SetBusy(false); }

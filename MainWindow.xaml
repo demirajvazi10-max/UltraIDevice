@@ -122,6 +122,9 @@
                     <Button x:Name="btnExitRecovery" Content="Exit recovery / DFU" Margin="0,0,8,8" Click="BtnExitRecovery_Click"/>
                     <Button x:Name="btnDfu" Content="Guided DFU mode..." Margin="0,0,8,8" Click="BtnDfu_Click"/>
                     <Button x:Name="btnFiles" Content="Files on device..." Margin="0,0,8,8" Click="BtnFiles_Click"/>
+                    <Button x:Name="btnMusic" Content="Music and ringtones..." Margin="0,0,8,8" Click="BtnMusic_Click"/>
+                    <Button x:Name="btnExportPhotos" Content="Export photos and videos..." Margin="0,0,8,8" Click="BtnExportPhotos_Click"/>
+                    <Button x:Name="btnExportMemos" Content="Export voice memos..." Margin="0,0,8,8" Click="BtnExportMemos_Click"/>
                     <Button x:Name="btnTrust" Content="Trust / pair" Margin="0,0,8,8" Click="BtnTrust_Click"/>
                     <Button x:Name="btnRename" Content="Rename device..." Margin="0,0,8,8" Click="BtnRename_Click"/>
                     <Button x:Name="btnRestart" Content="Restart device" Margin="0,0,8,8" Click="BtnRestart_Click"/>

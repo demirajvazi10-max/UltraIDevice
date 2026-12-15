@@ -235,7 +235,7 @@ namespace UltraIDevice
             "idevice_id", "ideviceinfo", "idevicerestore", "irecovery", "ideviceenterrecovery",
             "idevicebackup2", "idevicediagnostics", "idevicepair", "idevicename", "afcclient",
             "ideviceinstaller", "idevicesyslog", "idevicecrashreport", "ideviceactivation",
-            "ideviceaccessibility", "plistutil"
+            "ideviceaccessibility", "ideviceafc", "plistutil"
         };
 
         /// <summary>

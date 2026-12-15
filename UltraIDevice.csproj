@@ -12,12 +12,22 @@
 		<!-- Isto mesto kao u ostalim Ultra .csproj fajlovima — jedino koje treba
 		     promeniti pre svakog GitHub release-a/tag-a. MainWindow.xaml.cs ->
 		     GetAppVersion() čita ovu vrednost u runtime-u za naslov i About. -->
-		<Version>2.0.2</Version>
+		<Version>2.5.0</Version>
 		<Authors>Demir Ajvazi</Authors>
 		<Company>Demir Ajvazi</Company>
 		<Product>Ultra iDevice</Product>
 		<Copyright>© Demir Ajvazi</Copyright>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Čitanje Manifest.db iz iPhone backup-a (izvoz glasovnih beleški, najava
+		     šta se vraća na telefon). Uključuje i SQLite biblioteku. -->
+		<PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+		<!-- Oznake pesama (naslov, izvođač, album, omot, trajanje) za ubacivanje u Muziku. -->
+		<PackageReference Include="TagLibSharp" Version="2.3.0" />
+		<!-- Pretvaranje u melodiju zvona (AAC .m4r, do 40 s) Windows-ovim Media Foundation koderom. -->
+		<PackageReference Include="NAudio" Version="2.2.1" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<!-- UseWindowsForms (samo zbog FolderBrowserDialog-a) bi inače dodao globalne

@@ -27,6 +27,13 @@ namespace UltraIDevice
             return r == MessageBoxResult.Yes;
         }
 
+        /// <summary>Pitanje sa tri izbora (Da / Ne / Otkaži). Podrazumevano je Otkaži.</summary>
+        public static MessageBoxResult YesNoCancel(Window owner, string title, string message)
+        {
+            return System.Windows.MessageBox.Show(owner, message, Clean(title),
+                MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+        }
+
         public static void Info(Window owner, string title, string message)
         {
             System.Windows.MessageBox.Show(owner, message, Clean(title), MessageBoxButton.OK, MessageBoxImage.Information);

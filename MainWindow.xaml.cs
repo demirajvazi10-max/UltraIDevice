@@ -16,6 +16,10 @@ namespace UltraIDevice
         private bool _busy;
         private double _lastSpokenPct = -100;
         private string _lastSpokenStep = "";
+        private DateTime _lastCategorySpoken = DateTime.MinValue;
+        private string _backupVerb = "";          // "Kopiram sa telefona" / "Vraćam na telefon"
+        private RestoreDoneWindow _doneWindow;    // poruka + odbrojavanje posle update/restore-a
+        private bool _pairing;                    // uparivanje u toku (ne pokreći drugo)
 
         public MainWindow()
         {
@@ -107,6 +111,9 @@ namespace UltraIDevice
             btnExitRecovery.Content = L("btn_exit_recovery");
             btnDfu.Content = L("btn_dfu");
             btnFiles.Content = L("btn_files");
+            btnMusic.Content = L("btn_music");
+            btnExportPhotos.Content = L("btn_export_photos");
+            btnExportMemos.Content = L("btn_export_memos");
             btnTrust.Content = L("btn_trust");
             btnRename.Content = L("btn_rename");
             btnRestart.Content = L("btn_restart");
@@ -212,6 +219,63 @@ namespace UltraIDevice
             }
             Announcer.Say(txbDeviceStatus, _device.Describe(LanguageManager.Current));
             UpdateActionStates();
+            _ = EnsurePairedAsync();   // u pozadini — osvežavanje se ne zadržava
+        }
+
+        /// <summary>
+        /// Ako računar nema zapamćeno uparivanje sa telefonom, odmah ga uradi DO KRAJA
+        /// (čeka dodir na „Veruj“), da bi se zapis sačuvao i telefon ne bi pitao pri
+        /// svakom sledećem povezivanju. Ako je zapis već tu — ništa ne radi i ništa ne
+        /// govori. Telefon u podešavanju (posle restore-a) se preskače.
+        /// </summary>
+        private async Task EnsurePairedAsync(bool userAsked = false)
+        {
+            if (_pairing || _busy || _device.Mode != DeviceMode.Normal || string.IsNullOrEmpty(_device.Udid)) return;
+            if (ToolManager.Find("idevicepair") == null) return;
+            bool sr = LanguageManager.Current == "sr";
+
+            bool? paired = await DeviceEngine.ValidatePairAsync(_device.Udid);
+            if (paired == true && !userAsked) return;
+            if (paired == null && !userAsked) return;
+
+            _pairing = true;
+            try
+            {
+                if (paired == true)
+                {
+                    SetProgress(sr ? "Telefon već veruje ovom računaru. Uparivanje je zapamćeno." : "The phone already trusts this computer. The pairing is remembered.", speak: true);
+                    return;
+                }
+
+                string udid = _device.Udid;
+                var result = await DeviceEngine.PairUntilAcceptedAsync(udid, state => Dispatcher.Invoke(() =>
+                {
+                    if (state == "trust")
+                        SetProgress(sr ? "Telefon pita da li veruje ovom računaru: na telefonu dodirni Veruj (Trust)." : "The phone is asking whether to trust this computer: tap Trust on the phone.", speak: true);
+                    else if (state == "passcode")
+                        SetProgress(sr ? "Otključaj telefon i unesi šifru da potvrdiš uparivanje." : "Unlock the phone and enter the passcode to confirm pairing.", speak: true);
+                }), CancellationToken.None);
+
+                switch (result)
+                {
+                    case DeviceEngine.PairResult.Paired:
+                        bool? kept = await DeviceEngine.ValidatePairAsync(udid);
+                        SetProgress(kept == false
+                            ? (sr ? "Upareno, ali Windows-ov Apple servis nije sačuvao zapis. Restartuj računar ili ponovo instaliraj Apple Devices, pa poveži telefon opet."
+                                  : "Paired, but the Windows Apple service did not save the record. Restart the PC or reinstall Apple Devices, then reconnect the phone.")
+                            : (sr ? "Upareno i zapamćeno. Telefon više ne bi trebalo da pita pri sledećem povezivanju."
+                                  : "Paired and remembered. The phone should not ask again next time you connect it."), speak: true);
+                        break;
+                    case DeviceEngine.PairResult.Denied:
+                        SetProgress(sr ? "Na telefonu je izabrano Ne veruj. Pritisni Upari / Veruj da pokušaš ponovo." : "Don't Trust was chosen on the phone. Press Trust / pair to try again.", speak: true);
+                        break;
+                    case DeviceEngine.PairResult.TimedOut:
+                        SetProgress(sr ? "Nije stigla potvrda sa telefona. Pritisni Upari / Veruj kad budeš spreman." : "No confirmation came from the phone. Press Trust / pair when you're ready.", speak: true);
+                        break;
+                }
+            }
+            catch (Exception ex) { Logger.Write("Pairing failed: " + ex.Message); }
+            finally { _pairing = false; }
         }
 
         /// <summary>
@@ -220,15 +284,24 @@ namespace UltraIDevice
         /// Umesto toga javljamo da se uređaj diže i tiho proveravamo dok se ne vrati
         /// (dok ne pročitamo iOS verziju), pa tek onda prikažemo uređaj.
         /// </summary>
-        private async Task RefreshAfterRestoreAsync()
+        private async Task RefreshAfterRestoreAsync(bool wasRestore)
         {
-            SetProgress(LanguageManager.L("rebooting_wait"), speak: true);
+            SetProgress(LanguageManager.L("rebooting_wait"), speak: false);
             Announcer.Say(txbDeviceStatus, LanguageManager.L("rebooting_wait"));
             UpdateActionStates();
 
-            // ~2 minuta: 24 pokušaja na svakih 5s. Uređaj je stvarno nazad tek kad
+            // Poruka kao u iTunes-u: uspešno završeno + odbrojavanje do ponovnog pokretanja.
+            try
+            {
+                _doneWindow = new RestoreDoneWindow(this, wasRestore, 120);
+                _doneWindow.Closed += (s, e) => _doneWindow = null;
+                _doneWindow.Show();
+            }
+            catch (Exception ex) { Logger.Write("Done window failed: " + ex.Message); }
+
+            // ~3 minuta: 36 pokušaja na svakih 5s. Uređaj je stvarno nazad tek kad
             // pročitamo iOS verziju (znak da je lockdownd podignut).
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < 36; i++)
             {
                 await Task.Delay(5000);
                 DeviceInfo d;
@@ -238,14 +311,19 @@ namespace UltraIDevice
                 if (d.Mode == DeviceMode.Normal && !string.IsNullOrEmpty(d.ProductVersion))
                 {
                     _device = d;
-                    Announcer.Say(txbDeviceStatus, _device.Describe(LanguageManager.Current));
-                    SetProgress(LanguageManager.L("status_ready"), speak: true);
+                    string desc = _device.Describe(LanguageManager.Current);
+                    // Dok je otvoren prozor „Instalacija završena“, on najavljuje povratak
+                    // telefona — glavni prozor tada samo tiho osveži tekst (bez duple najave).
+                    if (_doneWindow != null) { txbDeviceStatus.Text = desc; _doneWindow.DeviceBack(desc); }
+                    else { Announcer.Say(txbDeviceStatus, desc); SetProgress(LanguageManager.L("status_ready"), speak: true); }
+                    txbProgress.Text = LanguageManager.L("status_ready");
                     UpdateActionStates();
                     return;
                 }
             }
 
             // Isteklo: obično osveži (korisnik uvek može i ručno Refresh / F5).
+            _doneWindow?.TimedOut();
             await RefreshDeviceAsync();
         }
 
@@ -272,7 +350,10 @@ namespace UltraIDevice
             btnRecovery.IsEnabled = idle && Has("ideviceenterrecovery") && normal;
             btnExitRecovery.IsEnabled = idle && Has("irecovery") && recoveryOrDfu;
             btnDfu.IsEnabled = idle;             // vodič radi i bez uređaja
-            btnFiles.IsEnabled = idle && Has("afcclient") && normal;
+            btnFiles.IsEnabled = idle && (Has("ideviceafc") || Has("afcclient")) && normal;
+            btnMusic.IsEnabled = idle && (Has("ideviceafc") || Has("afcclient")) && normal;
+            btnExportPhotos.IsEnabled = idle && (Has("ideviceafc") || Has("afcclient")) && normal;
+            btnExportMemos.IsEnabled = idle && Has("idevicebackup2") && normal;
             btnTrust.IsEnabled = idle && Has("idevicepair") && normal;
             btnRename.IsEnabled = idle && Has("idevicename") && normal;
             btnRestart.IsEnabled = idle && Has("idevicediagnostics") && normal;
@@ -356,11 +437,43 @@ namespace UltraIDevice
             });
         }
 
+        /// <summary>
+        /// Napredak backup-a / vraćanja iz backup-a: JEDNO ukupno odbrojavanje u
+        /// procentima + šta se trenutno kopira (Fotografije, Poruke, Kontakti...).
+        /// Izgovara se kad se promeni vrsta sadržaja (najčešće jednom u 4 sekunde)
+        /// ili na svakih 10% — ne svaki pojedinačni fajl.
+        /// </summary>
+        private void OnBackupProgress(DeviceEngine.Progress p)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (p.Percent >= 0) prgOverall.Value = p.Percent;
+
+                string cat = string.IsNullOrEmpty(p.Category) ? "" : LanguageManager.L("bk_cat_" + p.Category);
+                string pct = p.Percent >= 0 ? $"{p.Percent:F0}%" : "";
+                string text = _backupVerb
+                    + (cat.Length > 0 ? ": " + cat : "")
+                    + (pct.Length > 0 ? ", " + pct : "");
+
+                var now = DateTime.UtcNow;
+                bool catChanged = p.Category != _lastSpokenStep && (now - _lastCategorySpoken).TotalSeconds >= 4;
+                bool bigJump = p.Percent >= 0 && Math.Abs(p.Percent - _lastSpokenPct) >= 10;
+                bool speak = _settings.SpeakProgress && (catChanged || bigJump);
+                if (speak)
+                {
+                    _lastSpokenStep = p.Category;
+                    _lastCategorySpoken = now;
+                    if (p.Percent >= 0) _lastSpokenPct = p.Percent;
+                }
+                SetProgress(text, speak);
+            });
+        }
+
         // ════════════════════════════════════════════════════════════════
         // POKRETANJE DUGAČKIH RADNJI
         // ════════════════════════════════════════════════════════════════
         private async Task RunOperation(string startKey, string doneKey, Func<CancellationToken, Task> work,
-            bool refreshAfter = true, bool rebootAfter = false)
+            bool refreshAfter = true, bool rebootAfter = false, Func<string> doneMessage = null, bool wasRestore = false)
         {
             if (_busy) return;
             _busy = true;
@@ -379,7 +492,7 @@ namespace UltraIDevice
                 prgOverall.Value = 100;
                 // Kod restore/update-a poruku o završetku daje RefreshAfterRestoreAsync
                 // (najava reboota), da se ne bi izgovorile dve slične poruke zaredom.
-                if (!rebootAfter) SetProgress(LanguageManager.L(doneKey), speak: true);
+                if (!rebootAfter) SetProgress(doneMessage?.Invoke() ?? LanguageManager.L(doneKey), speak: true);
             }
             catch (OperationCanceledException)
             {
@@ -404,7 +517,7 @@ namespace UltraIDevice
                 _busy = false;
                 _cts?.Dispose();
                 _cts = null;
-                if (ok && rebootAfter) await RefreshAfterRestoreAsync();
+                if (ok && rebootAfter) await RefreshAfterRestoreAsync(wasRestore);
                 else if (refreshAfter) await RefreshDeviceAsync();
                 else UpdateActionStates();
             }
@@ -491,13 +604,52 @@ namespace UltraIDevice
         private async void BtnUpdate_Click(object sender, RoutedEventArgs e)
         {
             if (!EnsureDevice()) return;
-            if (!Dialogs.Confirm(this, LanguageManager.L("confirm_update_title"),
-                    LanguageManager.L("confirm_update_msg", DeviceLabel()))) return;
+            bool sr = LanguageManager.Current == "sr";
             bool latest = rbLatest.IsChecked == true;
             string ipsw = txtIpswPath.Text;
+            string current = _device.Mode == DeviceMode.Normal ? _device.ProductVersion : null;
+
+            // Pre početka: koja je verzija na telefonu i ima li novije (samo za
+            // „Najnoviji potpisani iOS“ i kad telefon radi normalno).
+            string question = LanguageManager.L("confirm_update_msg", DeviceLabel());
+            if (latest && !string.IsNullOrEmpty(current) && !string.IsNullOrEmpty(_device.ProductType))
+            {
+                SetProgress(sr ? "Proveravam koja je najnovija verzija iOS-a za ovaj telefon..." : "Checking the newest iOS version for this phone...", speak: true);
+                string newest = await UpdateCheck.LatestSignedAsync(_device.ProductType);
+                SetProgress(LanguageManager.L("status_ready"), false);
+
+                if (newest != null && UpdateCheck.Compare(current, newest) >= 0)
+                {
+                    // Već je najnoviji: javi to. Ponovna instalacija iste verzije je
+                    // ipak moguća (korisno kad telefon „štuca“), ali samo uz potvrdu.
+                    if (!Dialogs.Confirm(this, LanguageManager.L("confirm_update_title"), sr
+                        ? $"Na telefonu je već najnovija verzija: iOS {current}. Ažuriranje nije potrebno.\n\nŽeliš li ipak ponovo da instaliraš istu verziju? (Podaci ostaju.)"
+                        : $"The phone already has the newest version: iOS {current}. No update is needed.\n\nDo you still want to reinstall the same version? (Your data is kept.)"))
+                    {
+                        SetProgress(sr ? $"Telefon ima najnoviji iOS {current}." : $"The phone has the newest iOS {current}.", speak: true);
+                        return;
+                    }
+                }
+                else
+                {
+                    question = newest != null
+                        ? (sr ? $"Na telefonu je iOS {current}. Dostupan je iOS {newest}.\n\nAžurirati sada? Podaci ostaju. Drži telefon povezan sve vreme."
+                              : $"The phone has iOS {current}. iOS {newest} is available.\n\nUpdate now? Your data is kept. Keep the phone connected the whole time.")
+                        : (sr ? $"Na telefonu je iOS {current}. (Nisam uspeo da proverim najnoviju verziju — možda nema interneta.)\n\n"
+                              : $"The phone has iOS {current}. (Could not check the newest version — maybe there is no internet.)\n\n") + question;
+                    if (!Dialogs.Confirm(this, LanguageManager.L("confirm_update_title"), question)) return;
+                }
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(current))
+                    question = (sr ? $"Na telefonu je trenutno iOS {current}.\n\n" : $"The phone currently has iOS {current}.\n\n") + question;
+                if (!Dialogs.Confirm(this, LanguageManager.L("confirm_update_title"), question)) return;
+            }
+
             await RunOperation("running_update", "done_update",
                 ct => DeviceEngine.RunRestoreAsync(erase: false, latestSigned: latest, ipswPath: ipsw, OnEngineProgress, ct),
-                rebootAfter: true);
+                rebootAfter: true, wasRestore: false);
         }
 
         private async void BtnRestore_Click(object sender, RoutedEventArgs e)
@@ -509,7 +661,7 @@ namespace UltraIDevice
             string ipsw = txtIpswPath.Text;
             await RunOperation("running_restore", "done_restore",
                 ct => DeviceEngine.RunRestoreAsync(erase: true, latestSigned: latest, ipswPath: ipsw, OnEngineProgress, ct),
-                rebootAfter: true);
+                rebootAfter: true, wasRestore: true);
         }
 
         private async void BtnBackup_Click(object sender, RoutedEventArgs e)
@@ -519,8 +671,14 @@ namespace UltraIDevice
             if (folder == null) return;
             _settings.BackupFolder = folder; _settings.Save();
             string udid = _device.Udid;
+            bool sr = LanguageManager.Current == "sr";
+            _backupVerb = sr ? "Kopiram sa telefona" : "Copying from the phone";
+            int files = 0;
             await RunOperation("running_backup", "done_backup",
-                ct => DeviceEngine.BackupAsync(udid, folder, OnEngineProgress, ct));
+                async ct => files = await DeviceEngine.BackupAsync(udid, folder, OnBackupProgress, ct),
+                doneMessage: () => files > 0
+                    ? (sr ? $"Backup završen. Kopirano fajlova: {files}." : $"Backup finished. Files copied: {files}.")
+                    : LanguageManager.L("done_backup"));
         }
 
         private async void BtnRestoreBackup_Click(object sender, RoutedEventArgs e)
@@ -531,8 +689,14 @@ namespace UltraIDevice
             if (!Dialogs.Confirm(this, LanguageManager.L("confirm_restore_backup_title"),
                     LanguageManager.L("confirm_restore_backup_msg", DeviceLabel()))) return;
             string udid = _device.Udid;
+            bool sr = LanguageManager.Current == "sr";
+            _backupVerb = sr ? "Vraćam na telefon" : "Restoring to the phone";
+            int files = 0;
             await RunOperation("running_restore_backup", "done_restore_backup",
-                ct => DeviceEngine.RestoreBackupAsync(udid, folder, OnEngineProgress, ct));
+                async ct => files = await DeviceEngine.RestoreBackupAsync(udid, folder, OnBackupProgress, ct),
+                doneMessage: () => files > 0
+                    ? (sr ? $"Vraćanje iz backup-a završeno. Vraćeno fajlova: {files}. Telefon će se restartovati." : $"Restore from backup finished. Files restored: {files}. The phone will restart.")
+                    : LanguageManager.L("done_restore_backup"));
         }
 
         private async void BtnRecovery_Click(object sender, RoutedEventArgs e)
@@ -567,25 +731,166 @@ namespace UltraIDevice
             win.ShowDialog();
         }
 
-        private async void BtnTrust_Click(object sender, RoutedEventArgs e)
+        // ── Muzika i melodije zvona u Apple-ove aplikacije na telefonu ─────
+        private void BtnMusic_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || !EnsureNormal()) return;
+            if (!AfcEngine.UsesNewTool)
+            {
+                Dialogs.Info(this, LanguageManager.L("btn_music"), LanguageManager.Current == "sr"
+                    ? "Za muziku treba novija verzija alata. Idi na Alati, Instaliraj / ažuriraj alate, pa pokušaj ponovo."
+                    : "Music needs a newer version of the tools. Go to Tools, Install / update device tools, then try again.");
+                return;
+            }
+            var win = new MusicWindow(this, _device);
+            win.ShowDialog();
+        }
+
+        // ── Izvoz fotografija i video snimaka (DCIM) na računar ────────────
+        private async void BtnExportPhotos_Click(object sender, RoutedEventArgs e)
         {
             if (_busy || !EnsureNormal()) return;
             bool sr = LanguageManager.Current == "sr";
-            Dialogs.Info(this, LanguageManager.L("btn_trust"), sr
-                ? "Na telefonu će se pojaviti pitanje „Veruj ovom računaru?“ — dodirni Veruj i unesi šifru ako traži, pa klikni U redu ovde."
-                : "Your phone will ask \"Trust This Computer?\" — tap Trust and enter the passcode if asked, then click OK here.");
-            SetProgress(sr ? "Uparivanje..." : "Pairing...", speak: true);
-            try
+            if (!AfcEngine.UsesNewTool)
             {
-                string msg = await DeviceEngine.PairAsync(_device.Udid, System.Threading.CancellationToken.None);
-                SetProgress(LanguageManager.L("status_ready"), false);
-                Dialogs.Info(this, LanguageManager.L("btn_trust"), msg);
+                Dialogs.Info(this, LanguageManager.L("btn_export_photos"), sr
+                    ? "Za izvoz fotografija treba novija verzija alata. Idi na Alati, Instaliraj / ažuriraj alate, pa pokušaj ponovo."
+                    : "Exporting photos needs a newer version of the tools. Go to Tools, Install / update device tools, then try again.");
+                return;
             }
-            catch (Exception ex)
+            string name = BackupManifest.SafeFileName(string.IsNullOrWhiteSpace(_device.DeviceName) ? "iPhone" : _device.DeviceName);
+            string initial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), name);
+            string folder = PickFolder(sr ? "Izaberi folder za fotografije i video snimke sa telefona" : "Choose a folder for the phone's photos and videos", initial);
+            if (folder == null) return;
+
+            string udid = _device.Udid;
+            int count = 0, lastSpokenTenth = -1;
+            await RunOperation("running_photos", "done_photos", async ct =>
             {
-                SetProgress(LanguageManager.L("status_ready"), false);
-                Dialogs.Error(this, "Ultra iDevice", ex.Message);
+                count = await AfcEngine.PullFolderAsync(udid, "/DCIM", folder, (i, total, file) => Dispatcher.Invoke(() =>
+                {
+                    double pct = total > 0 ? i * 100.0 / total : 0;
+                    prgOverall.Value = pct;
+                    int tenth = (int)(pct / 10);
+                    bool speak = _settings.SpeakProgress && tenth != lastSpokenTenth;
+                    if (speak) lastSpokenTenth = tenth;
+                    SetProgress(sr ? $"Kopiram fotografije i video: {i} od {total}, {pct:F0}%"
+                                   : $"Copying photos and videos: {i} of {total}, {pct:F0}%", speak);
+                }), ct);
+            }, refreshAfter: false, doneMessage: () => count > 0
+                ? (sr ? $"Izvezeno {count} fotografija i video snimaka u folder {folder}." : $"Exported {count} photos and videos to {folder}.")
+                : (sr ? "Na telefonu nema fotografija u fasciklama koje su dostupne preko kabla (ako su slike samo u iCloud-u, prvo moraju da se preuzmu na telefon)."
+                      : "No photos were found in the folders available over the cable (if the photos are only in iCloud, they must be downloaded to the phone first)."));
+            if (count > 0) OfferOpenFolder(folder);
+        }
+
+        // ── Izvoz glasovnih beleški (Voice Memos) — preko backup-a ────────
+        private async void BtnExportMemos_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || !EnsureNormal()) return;
+            bool sr = LanguageManager.Current == "sr";
+            string udid = _device.Udid;
+            string backupRoot = string.IsNullOrWhiteSpace(_settings.BackupFolder) ? AppSettings.DefaultBackupFolder : _settings.BackupFolder;
+            string backupDir = Path.Combine(backupRoot, udid);
+            string manifest = BackupManifest.ManifestPath(backupDir);
+            string title = LanguageManager.L("btn_export_memos");
+
+            // Glasovne beleške se ne vide preko USB fajl servisa — nalaze se u backup-u.
+            bool makeBackup;
+            if (File.Exists(manifest))
+            {
+                var when = File.GetLastWriteTime(manifest);
+                var answer = Dialogs.YesNoCancel(this, title, sr
+                    ? $"Glasovne beleške se uzimaju iz backup-a telefona. Već postoji backup ovog telefona od {when:dd.MM.yyyy. HH:mm}.\n\nDa — napravi novi backup, da uđu i najnovije beleške (traje duže).\nNe — koristi postojeći backup.\nOtkaži — odustani."
+                    : $"Voice memos are taken from the phone's backup. A backup of this phone from {when:g} already exists.\n\nYes — make a new backup so the newest memos are included (takes longer).\nNo — use the existing backup.\nCancel — stop.");
+                if (answer == MessageBoxResult.Cancel || answer == MessageBoxResult.None) return;
+                makeBackup = answer == MessageBoxResult.Yes;
             }
+            else
+            {
+                if (!Dialogs.Confirm(this, title, sr
+                    ? $"Glasovne beleške se uzimaju iz backup-a telefona, jer im se drugačije ne može pristupiti preko kabla. Prvo ću napraviti backup u folder:\n{backupRoot}\n\nTo može potrajati. Nastaviti?"
+                    : $"Voice memos are taken from the phone's backup, because they can't be reached over the cable any other way. First I'll make a backup in:\n{backupRoot}\n\nThis can take a while. Continue?"))
+                    return;
+                makeBackup = true;
+            }
+
+            string initial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), sr ? "Glasovne beleške" : "Voice Memos");
+            string outDir = PickFolder(sr ? "Izaberi gde da se sačuvaju glasovne beleške" : "Choose where to save the voice memos", initial);
+            if (outDir == null) return;
+
+            int exported = 0;
+            await RunOperation(makeBackup ? "running_backup" : "running_memos", "done_memos", async ct =>
+            {
+                if (makeBackup)
+                {
+                    _backupVerb = sr ? "Kopiram sa telefona" : "Copying from the phone";
+                    Directory.CreateDirectory(backupRoot);
+                    await DeviceEngine.BackupAsync(udid, backupRoot, OnBackupProgress, ct);
+                }
+                SetProgress(LanguageManager.L("running_memos"), speak: true);
+
+                if (BackupManifest.IsEncrypted(backupDir))
+                    throw new Exception(sr
+                        ? "Backup ovog telefona je šifrovan (na telefonu je uključeno „Šifruj lokalni backup“), pa beleške ne mogu da se pročitaju. Isključi šifrovanje backup-a pa pokušaj ponovo."
+                        : "This phone's backup is encrypted (\"Encrypt local backup\" is on), so the memos can't be read. Turn off backup encryption and try again.");
+
+                exported = await Task.Run(() =>
+                {
+                    var m = BackupManifest.TryLoad(backupDir)
+                        ?? throw new Exception(sr ? "Ne mogu da pročitam backup (Manifest.db)." : "Can't read the backup (Manifest.db).");
+                    var memos = m.FindVoiceMemos();
+                    Directory.CreateDirectory(outDir);
+                    var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    int n = 0;
+                    foreach (var vm in memos)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        string src = m.PhysicalPath(vm.Entry);
+                        if (!File.Exists(src)) continue;
+                        string ext = Path.GetExtension(vm.Entry.RelativePath);
+                        string baseName = !string.IsNullOrWhiteSpace(vm.Title) ? vm.Title : Path.GetFileNameWithoutExtension(vm.Entry.RelativePath);
+                        if (vm.Date.HasValue) baseName = vm.Date.Value.ToString("yyyy-MM-dd HH.mm") + " - " + baseName;
+                        baseName = BackupManifest.SafeFileName(baseName);
+                        string dst = Path.Combine(outDir, baseName + ext);
+                        for (int k = 2; used.Contains(dst) || File.Exists(dst); k++)
+                            dst = Path.Combine(outDir, $"{baseName} ({k}){ext}");
+                        used.Add(dst);
+                        File.Copy(src, dst);
+                        if (vm.Date.HasValue) try { File.SetLastWriteTime(dst, vm.Date.Value); } catch { }
+                        n++;
+                        int done = n, total = memos.Count;
+                        Dispatcher.Invoke(() =>
+                        {
+                            prgOverall.Value = total > 0 ? done * 100.0 / total : 0;
+                            txbProgress.Text = sr ? $"Glasovne beleške: {done} od {total}" : $"Voice memos: {done} of {total}";
+                        });
+                    }
+                    return n;
+                }, ct);
+            }, refreshAfter: false, doneMessage: () => exported > 0
+                ? (sr ? $"Izvezeno glasovnih beleški: {exported}, u folder {outDir}." : $"Voice memos exported: {exported}, to {outDir}.")
+                : (sr ? "U backup-u nema glasovnih beleški. Ako su beleške samo u iCloud-u, otvori Glasovne beleške na telefonu da se preuzmu, pa probaj ponovo sa novim backup-om."
+                      : "There are no voice memos in the backup. If the memos are only in iCloud, open Voice Memos on the phone so they download, then try again with a new backup."));
+            if (exported > 0) OfferOpenFolder(outDir);
+        }
+
+        private void OfferOpenFolder(string folder)
+        {
+            bool sr = LanguageManager.Current == "sr";
+            if (Dialogs.Confirm(this, "Ultra iDevice", sr ? "Gotovo. Otvoriti folder sa fajlovima?" : "Done. Open the folder with the files?"))
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true }); }
+                catch { }
+            }
+        }
+
+        private async void BtnTrust_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _pairing || !EnsureNormal()) return;
+            bool sr = LanguageManager.Current == "sr";
+            SetProgress(sr ? "Proveravam uparivanje..." : "Checking pairing...", speak: true);
+            await EnsurePairedAsync(userAsked: true);
             await RefreshDeviceAsync();
         }
 
@@ -758,7 +1063,9 @@ namespace UltraIDevice
             {
                 Description = description,
                 UseDescriptionForTitle = true,
-                SelectedPath = Directory.Exists(initial) ? initial : ""
+                // Predloženi folder možda još ne postoji — tada ponudi njegov roditeljski.
+                SelectedPath = Directory.Exists(initial) ? initial
+                    : (!string.IsNullOrEmpty(initial) && Directory.Exists(Path.GetDirectoryName(initial) ?? "")) ? Path.GetDirectoryName(initial) : ""
             };
             return dlg.ShowDialog() == WinForms.DialogResult.OK ? dlg.SelectedPath : null;
         }

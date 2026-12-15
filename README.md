@@ -1,8 +1,8 @@
 # Ultra iDevice
 
-> Accessible restore, update, backup and device management for iPhone and iPad on Windows — a file manager, app install/uninstall, live device log and crash-log reader, battery diagnostics, VoiceOver toggle, activation, plus a spoken, guided DFU/recovery mode and plain-language error explanations. Part of the Ultra family of apps.
+> Accessible restore, update, backup and device management for iPhone and iPad on Windows — a file manager, music and ringtones straight into the iPhone's own apps, photo and voice memo export, app install/uninstall, live device log and crash-log reader, battery diagnostics, VoiceOver toggle, activation, plus a spoken, guided DFU/recovery mode and plain-language error explanations. Part of the Ultra family of apps.
 
-**Version 2.0.2**
+**Version 2.5.0**
 
 ---
 ## Screenshots
@@ -26,17 +26,25 @@ It exists because those tools are either hard to use with a screen reader or giv
 ### Core actions
 - **Device information** — a full report read out clearly: model, iOS version and build, device name, **battery level and charging state**, **storage used/free**, phone number, model number, region, CPU architecture, activation state, Wi-Fi/Bluetooth addresses, serial number and UDID.
 - **Diagnostics** — a detailed service report via `idevicediagnostics`: **battery health estimate, cycle count, design vs current capacity, voltage, temperature, battery serial/manufacture date**, storage breakdown, IMEI, hardware and network details, plus a raw dump for reference. (Full genuine/replaced-parts history like an Apple Store needs Apple's GSX and is not available through these open tools; the report shows whatever the device itself exposes.)
-- **Update iOS** — install the latest signed iOS **without erasing** data.
-- **Restore iOS** — a clean install that **erases** the device (with a clear confirmation first). During a restore the progress is reported by **named phase** (downloading iOS, verifying firmware, sending the system to the device, installing) with a percentage for the long stages, and when it finishes the app waits for the device to **reboot** and come back on its own before reporting it again.
-- **Back up** the device to a folder, and **restore from a backup**.
+- **Update iOS** — install the latest signed iOS **without erasing** data. Before it starts, the app checks which iOS is on the phone and which is the newest one Apple currently signs for that model, and tells you: *"The phone has iOS 27.0. iOS 27.1 is available. Update now?"* — or, if the phone is already up to date, that no update is needed (reinstalling the same version is still possible after a confirmation).
+- **Restore iOS** — a clean install that **erases** the device (with a clear confirmation first). During a restore the progress is reported by **named phase** (downloading iOS, verifying firmware, sending the system to the device, installing) with a percentage for the long stages, and when it finishes, a **"finished successfully" window** appears (like iTunes) with a **countdown until the phone has restarted**. The countdown is visible every second and spoken only at 90, 60, 30 and 10 seconds; the window announces when the phone is back and ready.
+- **Back up** the device to a folder, and **restore from a backup**. Progress is **one overall countdown** in percent plus **what is being copied right now** — *Photos and videos*, *Messages*, *Contacts*, *WhatsApp*, *App data*, *Settings*… — in both directions (when restoring, the app looks each file up in the backup's `Manifest.db` to know what it is). It speaks when the kind of content changes or every 10%, never every single file. At the end it says how many files were copied.
+- **Music and ringtones — straight into the iPhone's own apps, without iTunes.** Pick songs or a whole folder (mp3, m4a, aac, wav, flac) and choose *Send to Music*: they appear in the **Music** app with title, artist, album, genre, track number and album artwork read from the files' tags. Existing artists and albums are reused, the same song sent twice replaces the old copy instead of duplicating it, and names with Č, Ć, Š, Ž, Đ sort under their letter. *Send as ringtones (experimental)* converts anything that isn't already an `.m4r` to AAC with Windows' built-in encoder and shortens it to 40 seconds.
+  - How it works: the app downloads the phone's music library (`iTunes_Control/iTunes/MediaLibrary.sqlitedb`), adds the songs to it on the PC, uploads the audio files and artwork, puts the new library in place (first as `.temp`, swapped only when it arrived complete; the old one is restored if the swap fails), and sends the phone the same "sync finished" notifications iTunes sends. It then offers to restart the phone so the Music app is sure to re-read its library.
+  - Before the first send, back up the phone (the app recommends it but does not force a backup, since not everyone has the disk space). Close the Music app on the phone before sending.
+  - The library format is a port of [ByeTunes](https://github.com/EduAlexxis/ByeTunes) (MIT) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+  - Ringtones are marked experimental: on newer iOS versions they may not show up in Settings → Sounds.
+- **Music and ringtones from the phone to the PC.** *Get music and ringtones from the phone* lists every song in the connected phone's Music app (title, artist, album, length), followed by its custom ringtones (names from `Ringtones.plist`); ringtones are copied into a `Ringtones` folder, and purchased (protected) ones are skipped. Search as you type, mark songs with Space (or a whole album, or everything), and copy them to a folder on the PC, sorted into `Artist\Album\Artist - Title.mp3`. Only reads the phone, never changes it. Songs downloaded through an Apple Music subscription are DRM-protected and tied to that Apple ID, so they are shown as protected and skipped.
+- **Export photos and videos** — copies everything in the phone's camera roll folder (`DCIM`) to a folder on the PC, with "photo 120 of 830" progress. Photos kept only in iCloud ("Optimize iPhone Storage") must be downloaded to the phone first.
+- **Export voice memos** — Voice Memos recordings are not reachable over the USB file service, but they are in the backup. The app makes a backup (or uses an existing one), finds the recordings in it and saves them as `.m4a` files named by **date and title**, e.g. `2026-12-10 18.42 - Meeting.m4a`. Encrypted backups can't be read; the app says so.
 - **Enter recovery mode** (software) and **exit recovery / DFU** back to normal boot.
-- **Files on device** — a built-in, fully accessible file manager over AFC: browse folders (arrow keys, Enter to open, Backspace to go up), **download** a file to the PC, **add** a file, **delete**, and **make a new folder**. Shows what Apple exposes (DCIM/photos, Downloads, app documents); the whole system is not reachable without a jailbreak.
+- **Files on device** — a built-in, fully accessible file manager over AFC: browse folders (arrow keys, Enter to open, Backspace to go up), **download** a file to the PC, **add** a file, **delete**, and **make a new folder**. Shows what Apple exposes (DCIM/photos, Downloads…); the whole system is not reachable without a jailbreak. A file is reported as sent **only after the app has checked that it is on the phone with the full size**. Note: this is the phone's shared file area — a file added here does not appear by itself in the Photos, Music or Files apps (the window says so too).
 - **Apps on device** — list the installed apps, **install an `.ipa`**, and **uninstall** an app, all from an accessible list (over `ideviceinstaller`).
-- **Trust / pair** the device (for the services that need it), **rename** the device, and **restart** or **shut it down** from the PC.
+- **Trust / pair** the device, **rename** it, and **restart** or **shut it down** from the PC. Pairing is now **completed and remembered**: when the PC has no saved pairing for a connected phone, the app asks you to tap *Trust* on the phone and waits until you do (and enter the passcode), so the pairing record is saved and the phone does not ask again on every reconnect. Earlier versions asked only once and gave up while the phone was still waiting, which left nothing saved.
 - **Device log (live)** — stream the device's system log (`idevicesyslog`) in an accessible window with Start/Stop/Clear/Save, handy for diagnosing a misbehaving device.
 - **Export crash logs** — pull the device's crash reports to a folder (`idevicecrashreport`), then read them right away in a built-in **accessible crash-log reader**: pick a file from the list and its contents show below. Binary `.plist` reports are converted to readable XML automatically (`plistutil`); `.ips`/`.crash`/`.log` show as plain text.
 - **Activate device** — activate a freshly restored device (`ideviceactivation`).
-- **Turn VoiceOver on (or off) on the phone, from the PC** — the same thing the old iTunes "Configure Accessibility" did, over the lockdown `com.apple.Accessibility` domain. Meant for the case where you need the phone talking but have no one around to set it up. The device must be paired/trusted first; on a brand-new "Hello" setup screen with no pairing yet it may not go through.
+- **Turn VoiceOver on (or off) on the phone, from the PC** — the same thing the old iTunes "Configure Accessibility" did, over the lockdown `com.apple.Accessibility` domain. Meant for the case where you need the phone talking but have no one around to set it up. The device must be paired/trusted first; on a brand-new "Hello" setup screen with no pairing yet it may not go through. (Fixed in 2.1: the switch worked, but a bug in the helper tool made it crash right afterwards, so the app wrongly reported "Could not change VoiceOver". The app now also reads the real state back from the phone before it reports anything.)
 - Firmware source is your choice: **latest signed iOS, downloaded automatically**, or an **IPSW file you already have**.
 
 ### Spoken, guided DFU / recovery mode
@@ -61,7 +69,7 @@ When a restore fails, Windows and Apple's own tools show a bare number (4013, 9,
 | Component | Note |
 |---|---|
 | Windows | 10 / 11, 64-bit |
-| .NET | 8.0 (`net8.0-windows`) — included in the installer build, no NuGet packages needed |
+| .NET | 8.0 (`net8.0-windows`) — included in the installer build. NuGet packages `Microsoft.Data.Sqlite` (backup and music library databases), `TagLibSharp` (song tags and artwork) and `NAudio` (ringtone conversion); Visual Studio restores them automatically |
 | Apple USB driver | **Required.** Comes with the free **Apple Devices** app from the Microsoft Store (or with iTunes). Install it and connect the device once. Use **Tools → Check Apple driver** to verify. |
 | Device tools | `libimobiledevice` + `idevicerestore` (x64 Windows builds). Auto-installed via **Tools → Install device tools**, or placed manually (see below). |
 
@@ -73,6 +81,12 @@ Ultra iDevice looks for the command-line tools in this order:
 
 The required tools are: `idevice_id`, `ideviceinfo`, `idevicerestore`, `irecovery`, `ideviceenterrecovery`, `idevicebackup2` (plus their DLLs).
 
+Two small tools are this project's own, with source in [`tools-src`](tools-src) and built by the same workflow:
+- **`ideviceafc`** — files on the device, plus renaming a file on the device and posting system notifications (used by the music import). Unlike `afcclient`, it reports errors with a real exit code (afcclient prints its errors as normal output and exits with 0, which made a failed upload look successful), lists a folder in one call, verifies the size after sending a file, handles non-English file names on Windows, and can copy a whole folder (used for photo export).
+- **`ideviceaccessibility`** — VoiceOver on/off over `com.apple.Accessibility`.
+
+**After updating to 2.5, run Tools → Install / update device tools once** so these new tools are downloaded. Until then the file manager falls back to `afcclient` and tells you clearly when it can't list or send.
+
 **Three ways to get them in place:**
 
 - **Automatic (Tools → Install device tools).** Downloads the x64 Windows bundle `ultraidevice-tools-win-x64.zip` from this project's `tools-latest` release and unpacks the `.exe`/`.dll` files into `%LOCALAPPDATA%\UltraIDevice\tools`. That bundle is produced automatically by the **`Build device tools bundle`** GitHub Action (`.github/workflows/build-tools.yml`): on every push to `main` it builds the whole libimobiledevice chain — `libplist`, `libimobiledevice-glue`, `libtatsu`, `libusbmuxd`, `libimobiledevice`, `libirecovery` and `idevicerestore` — from the official **git master** (not the stale MSYS2 packages, which lack `libtatsu` and fail on current iOS), then publishes it to the `tools-latest` release. Building `libtatsu` in is what lets the signing (TSS) request succeed on current iOS. So once that workflow has run once, every user's auto-install just works — nothing to host by hand.
@@ -82,6 +96,7 @@ The required tools are: `idevice_id`, `ideviceinfo`, `idevicerestore`, `irecover
 - **Change the source without rebuilding.** Create `%LOCALAPPDATA%\UltraIDevice\tools-source.txt` containing either a URL to a zip, a path to a local zip, or a path to a folder of tools. **Install device tools** will use that instead of the default. If some tools are still missing after an install, the app names exactly which ones.
 
 ## What it cannot do
+- **Put photos into the Photos app, or movies into the TV app.** Music (and, experimentally, ringtones) can now be added — see *Features*. The Photos library is protected differently and has no comparable open approach; a wrong write could damage the photo library, so the app doesn't try. Movies in the TV app may come later. Exporting *from* the phone (photos, voice memos) works.
 - **Restore to an unsigned iOS.** Apple stops signing older versions; no tool can get past that (error 3194). Only the latest signed iOS can be installed.
 - **Bypass iCloud Activation Lock.** By design — restoring a device still requires the owner's Apple ID afterwards.
 - **Update (keep data) on the very newest iOS.** On recent iOS releases the update-without-erasing path can fail with *"Unable to create preboard manifest"* — the bundled `idevicerestore` can't build the preboard manifest for the newest filesystem components. This is a limitation of the underlying tool, not the app. Use **Restore iOS** (erase) instead, which skips that step; the app detects this error and tells you so.
@@ -128,4 +143,4 @@ Created by **Demir Ajvazi**. Support development on [GitHub Sponsors](https://gi
 
 ## License
 
-GPL-3.0 License — see the [LICENSE](./LICENSE) file. The bundled `libimobiledevice` and `idevicerestore` tools are LGPL/GPL open-source projects, used unmodified.
+GPL-3.0 License — see the [LICENSE](./LICENSE) file. The bundled `libimobiledevice` and `idevicerestore` tools are LGPL/GPL open-source projects, used unmodified. The music import is based on ByeTunes (MIT) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

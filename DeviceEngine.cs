@@ -195,14 +195,17 @@ namespace UltraIDevice
 
             var prog = new Progress();
             var err = new StringBuilder();
+            var outp = new StringBuilder();
             int code;
             try
             {
                 // WorkingDirectory = fwDir: --latest preuzima IPSW baš tu, pa ga lako obrišemo.
+                // Hvatamo i standardni izlaz: idevicerestore svoje "ERROR: ..." poruke piše
+                // TU, a ne u stderr — bez ovoga je korisnik dobijao samo "exited with code 1".
                 code = await RunAsync(tool, args, line =>
                 {
                     if (ParseRestoreLine(line, prog)) onProgress?.Invoke(prog);
-                }, ct, null, err, workingDir: fwDir);
+                }, ct, outp, err, workingDir: fwDir);
             }
             finally
             {
@@ -212,7 +215,7 @@ namespace UltraIDevice
             }
 
             if (code != 0)
-                throw new RestoreException(code, err.ToString());
+                throw new RestoreException(code, err.ToString(), outp.ToString());
         }
 
         /// <summary>
@@ -847,6 +850,15 @@ namespace UltraIDevice
             if (!string.IsNullOrEmpty(workingDir)) psi.WorkingDirectory = workingDir;
             foreach (var a in args) psi.ArgumentList.Add(a);
 
+            // HTTPS iz alata (Apple-ov server za potpis gs.apple.com, preuzimanje IPSW-a,
+            // aktivacija): libcurl iz paketa je napravljen u MSYS2 i traži sertifikate na
+            // MSYS2 putanji (/ucrt64/etc/ssl/certs/ca-bundle.crt) koje na običnom Windows-u
+            // nema — pa je provera veze padala i update je javljao "Unable to send TSS
+            // request". Ista biblioteka ume i Windows-ov ugrađeni TLS (schannel), koji
+            // koristi sertifikate samog Windows-a (uključujući one koje dodaje antivirus).
+            if (!psi.Environment.ContainsKey("CURL_SSL_BACKEND"))
+                psi.Environment["CURL_SSL_BACKEND"] = "schannel";
+
             using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (_, e) => { if (e.Data == null) return; lock (p) stdout?.AppendLine(e.Data); LogSink?.Invoke(e.Data); onLine?.Invoke(e.Data); };
             p.ErrorDataReceived  += (_, e) => { if (e.Data == null) return; lock (p) stderr?.AppendLine(e.Data); LogSink?.Invoke(e.Data); onLine?.Invoke(e.Data); };
@@ -873,8 +885,8 @@ namespace UltraIDevice
         public int ExitCode { get; }
         public int? AppleErrorCode { get; }
 
-        public RestoreException(int exitCode, string stderr)
-            : base(BuildMessage(exitCode, stderr, out int? apple))
+        public RestoreException(int exitCode, string stderr, string stdout = null)
+            : base(BuildMessage(exitCode, stderr, stdout, out int? apple))
         {
             ExitCode = exitCode;
             AppleErrorCode = apple;
@@ -882,10 +894,16 @@ namespace UltraIDevice
 
         // Postavlja se unutar BuildMessage preko out parametra; pomoćni trik da bismo
         // i poruku i kod izvukli u jednom prolazu.
-        private static string BuildMessage(int exitCode, string stderr, out int? apple)
+        private static string BuildMessage(int exitCode, string stderr, string stdout, out int? apple)
         {
             apple = null;
-            string last = DeviceEngine.LastError(stderr);
+            // Prvo prava "ERROR:" poruka iz bilo kog izlaza (idevicerestore ih piše na stdout),
+            // tek onda poslednji red stderr-a.
+            string all = (stdout ?? "") + "\n" + (stderr ?? "");
+            string errLine = all.Split('\n').Select(l => DeviceEngine.StripAnsi(l).Trim())
+                .LastOrDefault(l => l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase));
+            string last = errLine != null ? DeviceEngine.LastError(errLine) : DeviceEngine.LastError(stderr);
+            stderr = all;
             // Tipičan oblik: "... (errorcode -20)" ili "error code 4013" ili "(14)".
             var m = Regex.Match(stderr ?? "", @"(?:error\s*code|errorcode)\s*[:=]?\s*(-?\d{1,5})", RegexOptions.IgnoreCase);
             if (!m.Success) m = Regex.Match(last ?? "", @"\((-?\d{1,5})\)");

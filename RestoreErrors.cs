@@ -35,6 +35,16 @@ namespace UltraIDevice
                     ? "Update (čuvanje podataka) nije uspeo jer ova verzija alata ne ume da napravi 'preboard' manifest za vrlo nov iOS (novi delovi u manifestu). To je ograničenje samog alata idevicerestore, ne aplikacije.\n\nRešenje: koristi 'Restore iOS (briše sve)' — taj put ne prolazi kroz preboard i radi. Za servis (zaboravljena šifra, reinstalacija) ionako ti treba Restore koji briše."
                     : "Update (keeping data) failed because this tool version can't build the \"preboard\" manifest for a very new iOS (new manifest components). This is a limitation of idevicerestore itself, not the app.\n\nFix: use \"Restore iOS (erases everything)\" — that path skips preboard and works. For service (forgotten passcode, reinstall) you need the erasing Restore anyway.";
 
+            // Nije stigao zahtev do Apple-ovog servera za potpis (TSS, gs.apple.com).
+            if (m.Contains("tss request") || m.Contains("unable to get shsh") || m.Contains("tss_send_request"))
+                return sr
+                    ? "Program nije uspeo da dobije dozvolu (potpis) od Apple-ovog servera za ovu verziju iOS-a — zahtev nije stigao do servera gs.apple.com.\n\nProveri internet vezu, tačan datum i vreme na računaru, i da antivirus ili zaštitni zid ne blokira Ultra iDevice. Ako si skoro instalirao novu verziju programa, idi i na Alati, Instaliraj / ažuriraj alate, pa pokušaj ponovo."
+                    : "The app could not get permission (a signature) from Apple's server for this iOS version — the request did not reach gs.apple.com.\n\nCheck the internet connection, the PC's date and time, and that antivirus or a firewall isn't blocking Ultra iDevice. If you recently installed a new version of the app, also run Tools, Install / update device tools, then try again.";
+            if (m.Contains("not eligible") || m.Contains("status=94") || m.Contains("status=69"))
+                return sr
+                    ? "Apple više ne potpisuje ovu verziju iOS-a za ovaj uređaj, pa ne može da se instalira. Izaberi Najnoviji potpisani iOS."
+                    : "Apple no longer signs this iOS version for this device, so it can't be installed. Choose Latest signed iOS.";
+
             return Explain(code, lang);
         }
 
@@ -50,8 +60,8 @@ namespace UltraIDevice
                     : $"Error code {code.Value}. Unknown code. Try a different USB cable and port (straight into the computer, no hub), temporarily disable antivirus, and make sure the device is charged.";
             }
             return lang == "sr"
-                ? "Nepoznata greška, bez koda. Probaj ponovo sa drugim kablom i USB portom, pa ako se ponovi, pošalji mi tačan tekst greške."
-                : "Unknown error, no code. Try again with a different cable and USB port; if it repeats, send me the exact error text.";
+                ? "Nepoznata greška, bez koda. Probaj ponovo sa drugim kablom i USB portom. Ako se ponovi, pošalji današnji log programa — Alati, Otvori folder sa logovima (fajl ultraidevice-datum.log); u njemu je ceo ispis alata."
+                : "Unknown error, no code. Try again with a different cable and USB port. If it repeats, send today's app log — Tools, Open logs folder (file ultraidevice-date.log); it contains the tool's full output.";
         }
 
         /// <summary>Cela lista, za dijalog Pomoć, Objašnjenja kodova grešaka.</summary>

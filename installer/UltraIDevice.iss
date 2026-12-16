@@ -5,7 +5,7 @@
 
 #define MyAppName "Ultra iDevice"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.1"
+  #define MyAppVersion "2.5.2"
 #endif
 #define MyAppPublisher "Demir Ajvazi"
 #define MyAppExeName "UltraIDevice.exe"

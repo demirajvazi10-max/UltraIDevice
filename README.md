@@ -2,7 +2,7 @@
 
 > Accessible restore, update, backup and device management for iPhone and iPad on Windows — a file manager, music and ringtones straight into the iPhone's own apps, photo and voice memo export, app install/uninstall, live device log and crash-log reader, battery diagnostics, VoiceOver toggle, activation, plus a spoken, guided DFU/recovery mode and plain-language error explanations. Part of the Ultra family of apps.
 
-**Version 2.5.1**
+**Version 2.5.2**
 
 ---
 ## Screenshots
@@ -85,7 +85,7 @@ Two small tools are this project's own, with source in [`tools-src`](tools-src) 
 - **`ideviceafc`** — files on the device, plus renaming a file on the device and posting system notifications (used by the music import). Unlike `afcclient`, it reports errors with a real exit code (afcclient prints its errors as normal output and exits with 0, which made a failed upload look successful), lists a folder in one call, verifies the size after sending a file, handles non-English file names on Windows, and can copy a whole folder (used for photo export).
 - **`ideviceaccessibility`** — VoiceOver on/off over `com.apple.Accessibility`.
 
-HTTPS from the tools (Apple's signing server `gs.apple.com`, IPSW downloads, activation) goes through Windows' own TLS and certificate store (curl's *schannel* backend, selected by the app). Since 2.5.1 — before that, the bundled libcurl looked for an MSYS2 certificate file that doesn't exist on a normal PC, so updates failed with "Unable to send TSS request". When the tools do report an error, the app now shows the tool's own `ERROR:` line instead of only an exit code.
+Updates and restores need a signature from Apple's server `gs.apple.com` (TSS). On 11 Dec 2026 libtatsu started verifying TLS certificates for that request and dropped its plain-http fallbacks; the bundled MSYS2 libcurl looks for a certificate file that doesn't exist on a normal PC, so every update failed with "Unable to send TSS request". Since 2.5.2 the tools build (`build-tools.yml`) patches libtatsu back to its long-standing behaviour (no TLS verification for TSS). This is safe: the signature Apple returns is checked by the device itself, so it can't be forged in transit. If you hit this error on 2.5.0 or 2.5.1, just run Tools, Install / update device tools. When the tools do report an error, the app now shows the tool's own `ERROR:` line instead of only an exit code.
 
 **After updating to 2.5, run Tools → Install / update device tools once** so these new tools are downloaded. Until then the file manager falls back to `afcclient` and tells you clearly when it can't list or send.
 

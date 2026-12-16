@@ -83,6 +83,21 @@ jobs:
             rm -rf "src/$name"
             timeout 600 git clone --depth 1 "https://github.com/libimobiledevice/$name" "src/$name" >> "$LOG" 2>&1 \
               || { echo "CLONE FAILED/TIMED OUT: $name" >> "$LOG"; echo ">>> clone failed $name"; return 1; }
+            # libtatsu je 11.12.2026 uključio proveru TLS sertifikata za Apple-ov
+            # server za potpis (gs.apple.com) i izbacio http adrese. libcurl iz MSYS2
+            # traži sertifikate na MSYS2 putanji koje na korisnikovom Windows-u nema,
+            # pa je SVAKI update/restore padao sa "Unable to send TSS request".
+            # Vraćamo staro ponašanje (bez provere, kao godinama do sada). Bezbedno je:
+            # potpis koji Apple vrati proverava sam uređaj, pa ga niko ne može podmetnuti.
+            if [ "$name" = "libtatsu" ]; then
+              if grep -q 'static int ssl_verify = 1;' "src/$name/src/tss.c"; then
+                sed -i 's/static int ssl_verify = 1;/static int ssl_verify = 0;/' "src/$name/src/tss.c"
+                echo "PATCH: libtatsu ssl_verify = 0" >> "$LOG"
+              elif grep -q 'ssl_verify' "src/$name/src/tss.c"; then
+                echo "WARNING: libtatsu ssl_verify changed upstream, patch not applied - check TSS" >> "$LOG"
+                echo "::warning::libtatsu ssl_verify patch not applied - TSS on Windows may fail"
+              fi
+            fi
             # Svaka faza ima rok (timeout) i prazan stdin — nijedan korak ne može
             # da zaglavi ceo posao (prošli run je visio 6h na jednom buildu).
             ( cd "src/$name" \

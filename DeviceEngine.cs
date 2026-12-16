@@ -850,15 +850,6 @@ namespace UltraIDevice
             if (!string.IsNullOrEmpty(workingDir)) psi.WorkingDirectory = workingDir;
             foreach (var a in args) psi.ArgumentList.Add(a);
 
-            // HTTPS iz alata (Apple-ov server za potpis gs.apple.com, preuzimanje IPSW-a,
-            // aktivacija): libcurl iz paketa je napravljen u MSYS2 i traži sertifikate na
-            // MSYS2 putanji (/ucrt64/etc/ssl/certs/ca-bundle.crt) koje na običnom Windows-u
-            // nema — pa je provera veze padala i update je javljao "Unable to send TSS
-            // request". Ista biblioteka ume i Windows-ov ugrađeni TLS (schannel), koji
-            // koristi sertifikate samog Windows-a (uključujući one koje dodaje antivirus).
-            if (!psi.Environment.ContainsKey("CURL_SSL_BACKEND"))
-                psi.Environment["CURL_SSL_BACKEND"] = "schannel";
-
             using var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (_, e) => { if (e.Data == null) return; lock (p) stdout?.AppendLine(e.Data); LogSink?.Invoke(e.Data); onLine?.Invoke(e.Data); };
             p.ErrorDataReceived  += (_, e) => { if (e.Data == null) return; lock (p) stderr?.AppendLine(e.Data); LogSink?.Invoke(e.Data); onLine?.Invoke(e.Data); };
